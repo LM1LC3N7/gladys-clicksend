@@ -1,0 +1,74 @@
+# TODO
+
+## Before announcing
+
+- [ ] Test with a real ClickSend account: "Check the account" (balance and
+      currency), a test SMS, a scene with two allowed numbers, an alpha tag
+      sender, a call in French, a 401 with a revoked key, an empty credit.
+- [ ] Test on a real Gladys 5.1+: install, status, both scene actions and
+      their outputs read by the next action, the two buttons.
+- [ ] Turn on "Private vulnerability reporting" (SECURITY.md points there).
+- [ ] Add the `gladys-assistant-integration` topic to publish in the store
+      (after the first release: the store validator needs the GHCR image).
+- [ ] Store field left out of the manifest: `keywords` (SMS, ClickSend, text,
+      voice call, notification, alert).
+
+## Decisions
+
+- Version 0.1.0 set by hand (package.json, lock, manifest, `docker_image`)
+  when leaving the template.
+- Built on gladys-smsmode (approved, same author): queue, /data, caps, pause,
+  refusal, "may have left". Differences below.
+- Recipients fixed in the configuration (`recipients`, required, 10 at most):
+  a scene may pick some of them, never another number; the list is read again
+  just before each request. International format only (+ or 00): the module
+  serves every country, a national number cannot be read without guessing.
+- Caps per rolling 24 hours (not per calendar day: no time zone to choose),
+  one for SMS parts (20 by default, 200 at most) and one for calls (3 by
+  default, 50 at most, one per recipient whatever the credits). An entry of
+  /data of unknown kind counts in both.
+- Calls off by default (`voice_calls`, a boolean option, never a device
+  feature), read again just before each call. Language list and the voices of
+  each one from the "Allowed Languages" table of POST /v3/voice/send; a
+  language with one voice uses it whatever the setting.
+- One request per recipient (ClickSend takes up to 1000 messages per request):
+  a timeout then leaves one message uncertain, not all of them, and the cap is
+  counted message by message.
+- A 2xx is "taken" only with `data.messages[0].status === "SUCCESS"`. A status
+  of REFUSED_CODES (src/http.js, from the ClickSend application codes) is "not
+  sent" and gives the slot back; any other status, or an answer that does not
+  read, is "may have left": counted, never sent again.
+- Refused credentials: two 8-bit salted fingerprints of username + key (labels
+  a and b, 1 in 65 536 after a restart); during a run, any change of username
+  or key lifts the refusal.
+- `/v3/account` 401 is not a refusal for sending (secondary route: a
+  sub-account may send without reading the account); its 403 means the
+  credentials are good.
+- `source: "gladys"` in every message (shown in the ClickSend history).
+- Statuses name UTC times (every country), scene errors are English first.
+- No `countries` (worldwide), so `gladys_version: ">=5.1.0"`.
+- CI: `timeout-minutes: 30` added to both jobs of `.github/workflows/ci.yml`.
+
+## To confirm
+
+- [ ] The HTTP status ClickSend gives to INSUFFICIENT_CREDIT, INVALID_SENDER_ID
+      and the other application codes (200 with a per-message status, or a
+      4xx with `response_code`): both are handled.
+- [ ] Whether ClickSend answers 429 at all, and with a Retry-After (no rate
+      limit is published for REST v3).
+- [ ] Whether `message_parts` is in the answer of /v3/voice/send (an object
+      in the SDK model; only SMS parts raise the cap).
+- [ ] The format of `balance` in /v3/account (a string in the SDK model; a
+      number is read too).
+- [ ] Whether the 401 of /v3/account can happen with credentials that may
+      send (sub-account rights).
+- [ ] Whether ClickSend cuts an SMS past some length of its own (the module
+      sends 10 parts at most).
+
+## Ideas
+
+- A `communication` channel (send-only, `contact_schema` per user) once the
+  core lets a channel refuse the system messages.
+- Scheduled sending (`schedule`) and delivery reports (needs an inbound
+  webhook, Gladys Plus).
+- MMS, fax or post: other ClickSend products, out of scope.

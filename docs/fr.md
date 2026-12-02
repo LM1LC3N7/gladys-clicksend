@@ -1,67 +1,156 @@
-# Template de démonstration
+# ClickSend pour Gladys Assistant
 
-Ceci est la documentation utilisateur de l'intégration. Gladys ré-héberge ce
-fichier et affiche un lien **Documentation** permanent vers lui dans l'écran
-de configuration (dans la langue de l'utilisateur, avec l'anglais en repli) —
-c'est au moment de configurer que l'utilisateur en a le plus besoin. Gardez
-les courtes indications d'accueil dans les blocs `section` du `config_schema`
-du manifest ; mettez ici le pas-à-pas détaillé (captures d'écran, dépannage…).
+**Non officiel**, sans lien avec ClickSend. Jamais testé avec un vrai compte ClickSend : le format de
+l'API vient de la documentation publique de l'API REST v3 de ClickSend et des modèles de son SDK officiel
+(lus le 2 décembre 2026) ; les tests tournent contre un faux serveur construit d'après eux.
 
-## Ce que vous obtenez
+Cette intégration envoie des SMS et, si vous l'autorisez, des appels en synthèse vocale depuis vos
+scènes Gladys, par votre propre compte [ClickSend](https://www.clicksend.com/). Chaque message est payé
+sur votre crédit ClickSend.
 
-Six appareils de démonstration apparaissent après l'installation : une
-station météo (vraies données Open-Meteo), un interrupteur, une lampe
-variable, une prise connectée avec mesure de puissance, un détecteur de
-mouvement et une caméra.
+- **Envoi seulement** : rien n'est reçu, aucune réponse n'est lue.
+- Un message ne part que d'une **action de scène** (« Envoyer un SMS (ClickSend) », « Appeler
+  (ClickSend) ») ou d'un clic sur le bouton « Envoyer un SMS de test ». Rien au démarrage, à une
+  reconnexion, ni quand vous enregistrez la configuration.
+- Les messages ne partent **que vers les numéros autorisés** saisis dans la configuration.
+
+## Avant de commencer
+
+1. Créez un compte sur [clicksend.com](https://www.clicksend.com/) et ajoutez du crédit.
+2. Dans le tableau de bord ClickSend, **API Credentials** : copiez le **nom d'utilisateur** et une
+   **clé d'API**.
+3. Dans Gladys, installez l'intégration, saisissez le nom d'utilisateur, la clé et les numéros
+   autorisés, enregistrez.
+4. Cliquez sur **Vérifier le compte** : ClickSend dit s'il accepte le nom d'utilisateur et la clé, et
+   donne le solde. Ce bouton n'envoie aucun message.
+5. Si vous le souhaitez, cliquez sur **Envoyer un SMS de test** (un SMS payant, compté dans le plafond)
+   vers le premier numéro autorisé ou un autre numéro autorisé.
 
 ## Configuration
 
-1. Ouvrez l'onglet **Configuration** de l'intégration.
-2. Renseignez la **latitude** et la **longitude** que la station météo de
-   démonstration doit observer (Paris par défaut), et choisissez votre unité
-   de température. L'**intervalle de rafraîchissement** règle la fréquence
-   de lecture de la station météo et de la puissance de la prise : toutes
-   les 5 minutes par défaut, toutes les minutes au plus.
-3. Enregistrez : les appareils apparaissent dans l'onglet **Découverte**,
-   prêts à être ajoutés.
+| Réglage                             | Rôle                                                                                                                                                  |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Nom d'utilisateur ClickSend         | Le nom d'utilisateur d'API du tableau de bord (souvent votre adresse e-mail).                                                                         |
+| Clé d'API ClickSend                 | Gardée par Gladys dans sa base, jamais réaffichée, envoyée seulement à ClickSend (en-tête `Authorization` de `https://rest.clicksend.com`, Basic).    |
+| Numéros autorisés                   | Obligatoire. Les seuls numéros vers lesquels un message peut partir, format international, séparés par des virgules, 10 au plus.                      |
+| Émetteur                            | Facultatif : un nom (3 à 11 lettres ou chiffres, dont au moins une lettre) ou un numéro avec + enregistré dans votre compte. Vide : celui par défaut. |
+| Nombre maximal de SMS par 24 heures | Plafond de sécurité, de 1 à 200 (20 par défaut). Voir plus bas.                                                                                       |
+| Nombre maximal de parties           | De 1 à 10 (3 par défaut) : au-delà, le texte est coupé et se termine par « ... ». Le texte d'un appel est coupé au même nombre de crédits, 4 au plus. |
+| Accents                             | « Les garder » (par défaut) ou « Simplifier » (voir plus bas).                                                                                        |
+| Autoriser les appels                | Désactivé par défaut. Activé : l'action « Appeler (ClickSend) » appelle les numéros autorisés et lit le texte.                                        |
+| Nombre maximal d'appels par 24 h    | Plafond de sécurité des appels, de 1 à 50 (3 par défaut).                                                                                             |
+| Langue et voix des appels           | La langue de la lecture (20 au choix) et la voix (féminine ou masculine ; certaines langues n'en ont qu'une, alors utilisée).                         |
 
-Le réglage **Préférer la connexion locale** pilote la prise de
-démonstration : elle affiche en badge le canal réellement utilisé (local ou
-cloud), avec un point orange quand elle fonctionne en mode dégradé (local
-refusé, bascule cloud).
+### Numéros acceptés
 
-## Actions
+Seulement le format international : `+` ou `00`, puis l'indicatif du pays et le numéro (8 à 15
+chiffres), par exemple `+33 6 12 34 56 78`, `0044 7700 900123`. Un numéro national (`06 12 34 56 78`)
+est refusé : le module sert tous les pays et ne peut pas deviner lequel. Les espaces, points, tirets et
+parenthèses sont ignorés. Envoyer vers un autre pays que celui du compte peut demander d'activer
+l'envoi international (« global sending ») chez ClickSend.
 
-- **Tester le fournisseur météo** — effectue une requête en direct vers
-  Open-Meteo et affiche la température et l'humidité actuelles sous le
-  bouton.
-- **Identifier un appareil** — choisissez un de vos appareils dans la liste
-  et il se signale (la lampe de démonstration « clignote » dans les logs).
+Un numéro n'est jamais écrit en entier dans les journaux ni dans les messages : seuls les 3 premiers et
+les 2 derniers chiffres apparaissent (`+336******78`).
 
-## Scènes
+## Les actions de scène
 
-L'intégration ajoute ses propres cartes à l'éditeur de scènes (Gladys 5.1
-ou plus récent), dans la catégorie **Intégrations** :
+« Envoyer un SMS (ClickSend) » et « Appeler (ClickSend) » ont les mêmes champs :
 
-- **Mouvement détecté** (déclencheur) — lance la scène quand un détecteur
-  de démonstration voit bouger quelque chose. Choisissez éventuellement le
-  détecteur et ce qui a bougé (personne, animal) ; laissés vides, toute
-  détection correspond. Les actions suivantes peuvent lire ce qui a bougé
-  avec `{{triggerEvent.data.target}}`.
-- **Identifier un appareil** (action) — fait se signaler l'appareil choisi.
-  Elle indique si l'appareil a pu se signaler, pour que les actions
-  suivantes puissent en dépendre.
+- **Texte** (obligatoire) : Gladys y remplace les variables de la scène.
+- **Numéros** (facultatif) : certains des numéros autorisés, séparés par des virgules ; vide, tous. Un
+  numéro hors de la liste refuse toute l'action (rien n'est envoyé).
 
-## Tableau de bord
+Sorties, pour les actions suivantes de la scène :
 
-Ajoutez le widget **État de la démo** à un tableau de bord : il affiche en
-direct la température de la station météo et la puissance de la prise du
-bureau, la connexion utilisée par la prise (en orange si dégradée) et la
-position observée. Son bouton **Identifier la lampe** fait se signaler la
-lampe de démonstration.
+- `sent` : SMS ou appels acceptés par ClickSend ;
+- `not_sent` : destinataires non atteints (refusés, pas essayés, ou sans confirmation) ;
+- `message_ids` : identifiants ClickSend des messages acceptés, séparés par des virgules ;
+- `truncated` : vrai quand le texte a été coupé.
 
-## Dépannage
+Quand rien n'est accepté, l'action échoue avec la raison dans le journal de la scène (« Rien envoyé : le
+plafond de SMS par 24 heures est atteint », …) ; la scène continue. Les destinataires sont servis l'un
+après l'autre, une requête chacun : un numéro refusé par ClickSend (`INVALID_RECIPIENT`,
+`COUNTRY_NOT_ENABLED`, `THROTTLED`, un 400) n'arrête pas le suivant ; des identifiants refusés, un crédit
+épuisé, un émetteur refusé, un compte non activé, une pause, une panne ou un délai dépassé arrêtent les
+suivants.
 
-L'intégration journalise tout ce qu'elle fait : consultez les logs de
-l'intégration depuis l'interface Gladys (ou `docker logs` sur l'hôte) avec
-`LOG_LEVEL=debug` pour le détail complet.
+Gladys laisse une minute à une action, sa propre attente de la connexion comprise ; le module en prend
+40 secondes. Une requête dure 10 secondes au plus ; un destinataire à qui il reste moins de 16,5
+secondes (la requête et les deux écritures de `/data` autour) n'est pas essayé.
+
+## Les garde-fous
+
+- **Numéros autorisés seulement** : un numéro hors de la liste est refusé avant toute requête. La liste
+  est relue juste avant chaque requête : un numéro retiré pendant que son message attend n'est pas
+  servi.
+- **Plafonds journaliers** (24 heures glissantes) : un envoi qui porterait les SMS facturés sur les 24
+  dernières heures au-delà du réglage est refusé (un texte de 2 parties compte 2, chaque destinataire
+  compte) ; de même pour les appels (un par destinataire, quelle que soit sa longueur). Le nombre de
+  parties est celui que calcule le module ; quand ClickSend en annonce plus dans sa réponse, le compte
+  est relevé ensuite. Un message est compté et écrit dans `/data` avant que sa requête parte ; il n'est
+  rendu que quand ClickSend ne l'a sûrement pas pris (une erreur 4xx, un code de refus de la liste
+  ci-dessus, serveur introuvable, connexion refusée). Un redémarrage ne remet donc pas le compte à zéro.
+  Au démarrage, un envoi attend la lecture de `/data` (3 secondes au plus). Quand `/data` est illisible,
+  trop lent ou impossible à écrire (le statut le dit dans chaque cas), les plafonds ne comptent que les
+  messages envoyés depuis le démarrage, et un redémarrage peut les oublier ; l'envoi n'est pas bloqué
+  pour autant (une alerte doit partir).
+- **Appels** désactivés par défaut ; l'option est relue juste avant chaque appel : désactivée pendant
+  qu'un appel attend, il n'est pas passé.
+- **Jamais renvoyé** quand un message a pu partir (délai dépassé, connexion coupée, erreur 5xx, réponse
+  illisible ou avec un état de message que le module ne connaît pas) : un second essai pourrait être un
+  second message payant. Le résultat dit « envoyé sans confirmation ».
+- **Une requête à la fois** vers ClickSend ; 20 tâches au plus attendent leur tour, au-delà elles sont
+  refusées.
+- **Pause** : après un 429 (ClickSend demande de ralentir), le temps qu'il donne (`Retry-After`), entre
+  60 s et 6 h ; après une erreur 5xx, 60 s, doublées à chaque nouvelle erreur, 6 h au plus. Rien n'est
+  envoyé pendant la pause, boutons compris ; elle est gardée dans `/data`.
+- **Identifiants refusés à l'envoi** (401, ou `INVALID_CREDENTIALS`, à l'envoi d'un message) : plus
+  aucune scène ne les utilise. Deux courtes empreintes (8 bits chacune, salées) sont gardées dans
+  `/data`, jamais la clé. Le refus est levé en changeant le nom d'utilisateur ou la clé (de nouveaux
+  identifiants sont toujours essayés), ou par un succès de l'un des deux boutons (qui, eux, les
+  essaient). Un 401 du bouton « Vérifier le compte » (API de compte) ne bloque pas l'envoi : un
+  sous-compte peut avoir le droit d'envoyer sans lire le compte.
+- **Crédit épuisé** (`INSUFFICIENT_CREDIT`), **émetteur refusé** (`INVALID_SENDER_ID`), **compte non
+  activé**, **403** : le statut le dit ; l'envoi suivant est tout de même essayé (ClickSend décide).
+
+## Texte, accents et coût
+
+Un SMS contient 160 caractères de l'alphabet SMS (GSM 7 bits), ou 153 par partie au-delà. Cet alphabet
+a é, è, à, ù, ì, ò, Ç mais **pas** ê, â, î, ô, û, ë, ï, ç, œ, ’, « », ni les émojis : un seul d'entre
+eux fait passer tout le texte en Unicode, 70 caractères par SMS (67 par partie). Les caractères € [ ] {
+} ^ ~ | \ comptent double.
+
+« Simplifier » remplace ê par e, ç par c, œ par oe, ’ par ', « » par ", – par -, … par ..., l'espace
+insécable par une espace. Un émoji reste tel quel.
+
+Un appel est facturé un crédit par 300 caractères (150 hors de l'alphabet SMS), 4 crédits au plus ; les
+retours à la ligne deviennent de courtes pauses (une virgule).
+
+Les caractères de contrôle et invisibles sont retirés, les retours à la ligne gardés dans un SMS.
+
+## Statut
+
+Le statut de l'intégration indique : prêt (avec les plafonds, appels activés ou non), nom
+d'utilisateur, clé ou numéros autorisés absents ou illisibles, émetteur invalide, identifiants refusés,
+pause en cours et son heure de fin (UTC), crédit épuisé, émetteur refusé, compte non activé ou 403 au
+dernier envoi, configuration pas encore lue (nouvel essai après 5 s, 10 s, 30 s, 1 min, puis toutes les
+5 min), `/data` illisible ou trop lent, `/data` non écrit.
+
+## Données
+
+- Envoyé à ClickSend : le nom d'utilisateur et la clé (en-tête), le numéro, le texte, l'émetteur s'il
+  est réglé, la langue et la voix d'un appel, et `source: "gladys"`.
+- Gardé dans `/data/clicksend-state.json` : l'heure, la sorte et le nombre de parties des messages des
+  24 dernières heures, la pause en cours, le sel et les deux empreintes de 8 bits d'identifiants
+  refusés. Ni clé, ni nom d'utilisateur, ni numéro, ni texte.
+- Journaux : numéros masqués, nombre de parties, jamais le texte, le nom d'utilisateur ni la clé.
+
+## Limites
+
+- Ce n'est pas un canal de messagerie Gladys : l'action Gladys « Envoyer un message » ne passe pas par
+  ClickSend. Exprès : un canal recevrait aussi les messages système de Gladys, autant de messages
+  payants partis sans action de scène.
+- Les accusés de réception ne sont pas suivis : « accepté » veut dire que ClickSend a pris le message,
+  pas qu'il est arrivé.
+- ClickSend ne publie pas de limite de débit pour l'API REST v3 ; le module envoie une requête à la fois
+  et suit un 429 s'il en vient un.
