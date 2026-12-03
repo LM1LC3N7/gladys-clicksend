@@ -4,11 +4,13 @@
 // redirect followed, and an answer read up to a bound.
 //
 // Every failure says whether the message may have left (`sent`):
-//   - 'no'    : nothing was taken (a 4xx, a redirect, a name or connection
-//               refused before the request left, a message status that
-//               ClickSend documents as refused);
+//   - 'no'    : nothing was taken (a 400, 401, 403, 404 or 422, a 4xx with
+//               an application code ClickSend documents as a refusal, a
+//               redirect, a name or connection refused before the request
+//               left, a message status that ClickSend documents as refused);
 //   - 'maybe' : the request may have reached ClickSend (a timeout, a
-//               connection cut, a 5xx, a 200 that does not read or carries a
+//               connection cut, a 5xx, any other 4xx (408, 409, 413, 418,
+//               a relay's 499...), a 200 that does not read or carries a
 //               status this module does not know). Such a send is never tried
 //               again: a second try could be a second paid message.
 // The credentials travel in the Authorization header only; no message here
@@ -195,13 +197,16 @@ export async function request(
   }
   // A 5xx to a send: ClickSend may have taken it before failing.
   if (status >= 500) throw new SendError('server', { status, sent: unknown });
-  // Another 4xx: refused before sending; its application code says why.
+  // A 4xx with a refusal code of ClickSend: refused before sending.
   if (code && REFUSED_CODES[code]) {
     throw new SendError(REFUSED_CODES[code], { status, detail: code });
   }
   if (status === 403) throw new SendError('forbidden', { status, detail: code });
   if (status === 400) throw new SendError('invalid', { status, detail: code });
-  throw new SendError('http', { status, detail: code });
+  if (status === 404 || status === 422) throw new SendError('http', { status, detail: code });
+  // Any other 4xx (408, 409, 413, 418, a relay's 499...) is not documented as a
+  // refusal: the message may have left.
+  throw new SendError('http', { status, detail: code, sent: unknown });
 }
 
 /**

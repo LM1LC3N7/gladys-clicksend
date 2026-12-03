@@ -32,20 +32,20 @@
   {
     "name": "cap: future /data date dropped",
     "file": "src/app.js",
-    "from": "const age = Math.max(0, wall - item.wall);\n      if (age >= CAP_WINDOW) continue;",
-    "to": "const age = wall - item.wall;\n      if (age < 0 || age >= CAP_WINDOW) continue;"
+    "from": "const age = Math.max(0, wall - itemWall);\n      if (age >= CAP_WINDOW) continue;",
+    "to": "const age = wall - itemWall;\n      if (age < 0 || age >= CAP_WINDOW) continue;"
   },
   {
     "name": "cap: unknown kind counted as SMS only",
     "file": "src/app.js",
-    "from": "item.kind === 'sms' || item.kind === 'voice' ? item.kind : 'both'",
-    "to": "item.kind === 'voice' ? 'voice' : 'sms'"
+    "from": "(item.kind === 'sms' || item.kind === 'voice')\n          ? item.kind\n          : 'both'",
+    "to": "item.kind === 'voice'\n          ? 'voice'\n          : 'sms'"
   },
   {
     "name": "cap: counted after the request",
     "file": "src/app.js",
-    "from": "    this.sends.push(entry);\n    await this.save();",
-    "to": "    await this.save();\n    this.sends.push(entry);"
+    "from": "    this.sends.push(entry);\n    const saved = await this.save();",
+    "to": "    const saved = await this.save();\n    this.sends.push(entry);"
   },
   {
     "name": "calls: cap never reached",
@@ -68,8 +68,8 @@
   {
     "name": "calls: option not read again before the request",
     "file": "src/app.js",
-    "from": "else if (kind === 'voice' && !config.voice) late = 'voice_off';",
-    "to": ""
+    "from": "      if (!config.voice) return 'voice_off';\n      if (this.used(mono, 'voice') + 1",
+    "to": "      if (this.used(mono, 'voice') + 1"
   },
   {
     "name": "calls: option on by default",
@@ -92,7 +92,7 @@
   {
     "name": "numbers: list not read again before the request",
     "file": "src/app.js",
-    "from": "else if (!config.recipients.includes(to)) late = 'not_listed';",
+    "from": "if (!late && !config.recipients.includes(to)) late = 'not_listed';",
     "to": ""
   },
   {
@@ -242,8 +242,8 @@
   {
     "name": "stop: generation not checked before the request",
     "file": "src/app.js",
-    "from": "if (!this.running || gen !== this.generation) late = 'stopped';",
-    "to": "if (false) late = 'stopped';"
+    "from": "if (!this.running || gen !== this.generation) return 'stopped';",
+    "to": "if (false) return 'stopped';"
   },
   {
     "name": "data: send before /data read",
@@ -286,5 +286,83 @@
     "file": "src/app.js",
     "from": "`${what} accepted by ClickSend for ${mask(to)}",
     "to": "`${what} accepted by ClickSend for ${to}"
+  },
+  {
+    "name": "data: spare SMS budget never reached",
+    "file": "src/app.js",
+    "from": "if (this.unsafe(unsaved) && this.used(mono, 'sms', true) + parts > SPARE_SMS)\n      return 'data_unsafe';",
+    "to": ""
+  },
+  {
+    "name": "data: calls allowed while /data cannot keep them",
+    "file": "src/app.js",
+    "from": "if (this.unsafe(unsaved) && this.used(mono, 'voice', true) + 1 > SPARE_CALLS)\n        return 'data_unsafe';",
+    "to": ""
+  },
+  {
+    "name": "data: a failed save before the request ignored",
+    "file": "src/app.js",
+    "from": "unsaved: !saved,",
+    "to": "unsaved: false,"
+  },
+  {
+    "name": "data: spare budget counts every send",
+    "file": "src/app.js",
+    "from": "if (spare && !s.spare) continue;",
+    "to": ""
+  },
+  {
+    "name": "data: spare sends not marked",
+    "file": "src/app.js",
+    "from": "entry.spare = !saved;",
+    "to": ""
+  },
+  {
+    "name": "data: a list of sends that does not read accepted",
+    "file": "src/app.js",
+    "from": "if (result.status === 'ok' && !Array.isArray(data.sends)) {",
+    "to": "if (false) {"
+  },
+  {
+    "name": "data: an entry with a bad date ignored",
+    "file": "src/app.js",
+    "from": "const itemWall = goodWall ? item.wall : wall;",
+    "to": "if (!goodWall) continue;\n      const itemWall = item.wall;"
+  },
+  {
+    "name": "data: an entry with bad parts ignored",
+    "file": "src/app.js",
+    "from": "const itemWall = goodWall ? item.wall : wall;",
+    "to": "if (!goodParts) continue;\n      const itemWall = goodWall ? item.wall : wall;"
+  },
+  {
+    "name": "http: a 4xx not documented as a refusal gives the slot back",
+    "file": "src/http.js",
+    "from": "throw new SendError('http', { status, detail: code, sent: unknown });",
+    "to": "throw new SendError('http', { status, detail: code });"
+  },
+  {
+    "name": "numbers: recipients of another type mean every number",
+    "file": "src/app.js",
+    "from": "if (rawRecipients !== undefined && rawRecipients !== null && typeof rawRecipients !== 'string')\n      throw new NotSent('bad_number');",
+    "to": ""
+  },
+  {
+    "name": "refusal: credentials not compared in applyConfig",
+    "file": "src/app.js",
+    "from": "if (before !== undefined && before !== credentialsOf(this.config) && this.refusedMark) {",
+    "to": "if (false) {"
+  },
+  {
+    "name": "send: configuration issues not read again before the request",
+    "file": "src/app.js",
+    "from": "    for (const issue of BLOCKING) if (config.issues.includes(issue)) return issue;\n    // A button",
+    "to": "    // A button"
+  },
+  {
+    "name": "send: nothing read again after the save",
+    "file": "src/app.js",
+    "from": "let late = this.blocked({",
+    "to": "let late = undefined && this.blocked({"
   }
 ]

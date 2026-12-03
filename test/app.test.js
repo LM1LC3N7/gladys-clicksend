@@ -201,8 +201,6 @@ test('the cap survives a restart through /data; a future date counts as now', as
       { wall: NOW - 23 * HOUR, parts: 1, kind: 'sms' },
       { wall: NOW + 10 * HOUR, parts: 1, kind: 'sms' },
       { wall: NOW - HOUR, parts: 1, kind: 'voice' },
-      { wall: 'x', parts: 1 },
-      { wall: NOW - MINUTE, parts: 99 },
     ],
   });
   const ctx = await setup({ store, config: { ...ONE, max_sms_per_day: 3 } });
@@ -435,7 +433,7 @@ test('after a restart, a key matching one mark only is tried', async () => {
       other = `${KEY}-${i}`;
     }
   }
-  const store = createMemoryStore({ salt, refused });
+  const store = createMemoryStore({ salt, refused, sends: [] });
   const blocked = await setup({ store });
   assert.match((await blocked.scene({ text: 'x' })).error, /refused/);
   await blocked.app.stop();
@@ -898,7 +896,7 @@ test('the check button waits in the same queue: one request in flight, queue bou
 });
 
 test('a refusal seen before /data is read is kept under the salt of /data', async () => {
-  const store = createMemoryStore({ salt: 'c'.repeat(32), refused: null });
+  const store = createMemoryStore({ salt: 'c'.repeat(32), refused: null, sends: [] });
   store.unreadable = true;
   const ctx = await setup({ store, handler: () => json({}, 401) });
   await ctx.scene({ text: 'x' });
@@ -966,4 +964,212 @@ test('a send with /data neither read nor being read is refused (no request)', as
   await assert.rejects(app.send({ text: 'x', budget: 30_000 }), /data_pending/);
   assert.equal(api.length, 0);
   app.running = false;
+});
+
+test('/data unreadable: 2 SMS per 24 h at most, no call, the status says it; a restart keeps it', async () => {
+  const store = createMemoryStore({ sends: [], salt: 'a'.repeat(32) });
+  store.unreadable = true;
+  const config = { ...VOICE, recipients: FR, max_sms_per_day: 20 };
+  for (let run = 0; run < 2; run += 1) {
+    const ctx = await setup({ store, config });
+    assert.match(status(ctx.gladys).message.en, /2 SMS per 24 hours at most leave, and no call/);
+    assert.match(status(ctx.gladys).message.fr, /2 SMS par 24 heures au plus/);
+    assert.equal((await ctx.scene({ text: 'a' })).success, true);
+    assert.equal((await ctx.scene({ text: 'b' })).success, true);
+    const third = await ctx.scene({ text: 'c' });
+    assert.equal(third.success, false);
+    assert.match(third.error, /\/data is unreadable or could not be written/);
+    assert.match((await ctx.call({ text: 'x' })).error, /no call/);
+    assert.equal(ctx.api.sends().length, 2, `run ${run}: the spare budget, never the cap`);
+    // A 2-part text does not fit in what is left either; 24 hours later, the budget is back.
+    await ctx.wait(24 * HOUR);
+    assert.equal((await ctx.scene({ text: 'd' })).success, true);
+    assert.equal(store.saves, 0, 'never written over');
+    await ctx.app.stop();
+  }
+});
+
+test('cap 2, /data unreadable, restart: the spare budget never adds to sends already kept', async () => {
+  const store = createMemoryStore();
+  const config = { ...ONE, max_sms_per_day: 2 };
+  const first = await setup({ store, config });
+  assert.equal((await first.scene({ text: 'a' })).success, true);
+  assert.equal((await first.scene({ text: 'b' })).success, true);
+  await first.app.stop();
+  // Restart with /data unreadable, then read again: the 2 SMS kept fill the cap.
+  store.unreadable = true;
+  const ctx = await setup({ store, config, now: NOW + MINUTE });
+  store.unreadable = false;
+  await ctx.wait(10 * SECOND);
+  assert.match((await ctx.scene({ text: 'c' })).error, /cap/);
+  assert.equal(ctx.api.sends().length, 0);
+  await ctx.app.stop();
+});
+
+test('a /data save that fails: 2 SMS at most, no call, until a save works again', async () => {
+  const store = createMemoryStore();
+  const ctx = await setup({ store, config: { ...VOICE, recipients: FR, max_sms_per_day: 20 } });
+  // A send saved before counts in the cap, never in the spare budget.
+  assert.equal((await ctx.scene({ text: 'saved' })).success, true);
+  store.failSave = true;
+  assert.equal((await ctx.call({ text: 'x' })).success, false);
+  assert.equal(ctx.api.requests.length, 1, 'no call when its count cannot be kept');
+  assert.equal((await ctx.scene({ text: 'a' })).success, true);
+  assert.equal((await ctx.scene({ text: 'b' })).success, true);
+  const third = await ctx.scene({ text: 'c' });
+  assert.match(third.error, /could not be written: 2 SMS per 24 hours at most, no call/);
+  assert.equal(ctx.api.sends().length, 3);
+  await ctx.wait(0);
+  assert.match(status(ctx.gladys).message.en, /could not be written: until it is, 2 SMS/);
+  store.failSave = false;
+  assert.equal((await ctx.scene({ text: 'd' })).success, true, 'saved again: normal caps');
+  assert.equal((await ctx.call({ text: 'e' })).success, true);
+  assert.equal(store.data.sends.length, 5, 'the sends of the failed saves are written now');
+  await ctx.app.stop();
+});
+
+test('/data really missing at the first start: the normal caps', async () => {
+  const store = createMemoryStore();
+  const ctx = await setup({ store, config: { ...ONE, max_sms_per_day: 20 } });
+  for (const text of ['a', 'b', 'c', 'd']) assert.equal((await ctx.scene({ text })).success, true);
+  assert.equal(store.data.sends.length, 4);
+  await ctx.app.stop();
+});
+
+test('/data entries that do not read count as sends of now; a list of sends that does not read: unreadable', async () => {
+  const store = createMemoryStore({
+    sends: [{ wall: 'x', parts: 1, kind: 'sms' }, { wall: NOW - MINUTE, parts: 0 }, null],
+  });
+  const ctx = await setup({
+    store,
+    config: { ...VOICE, recipients: FR, max_sms_per_day: 3, max_calls_per_day: 3 },
+  });
+  assert.match((await ctx.scene({ text: 'a' })).error, /cap of SMS/);
+  assert.match((await ctx.call({ text: 'a' })).error, /cap of calls/);
+  await ctx.wait(24 * HOUR);
+  assert.equal((await ctx.scene({ text: 'b' })).success, true, 'counted as of the start');
+  await ctx.app.stop();
+  const big = createMemoryStore({ sends: [{ wall: NOW - MINUTE, parts: 99, kind: 'sms' }] });
+  const capped = await setup({ store: big, config: { ...ONE, max_sms_per_day: 20 } });
+  assert.match((await capped.scene({ text: 'a' })).error, /cap/, '99 parts count 20');
+  await capped.app.stop();
+  for (const sends of ['x', undefined]) {
+    const odd = createMemoryStore({ sends, salt: 'b'.repeat(32) });
+    const run = await setup({ store: odd, config: { ...ONE, max_sms_per_day: 20 } });
+    assert.match(status(run.gladys).message.en, /\/data is unreadable/);
+    await run.scene({ text: 'a' });
+    assert.equal(odd.saves, 0, 'never written over');
+    await run.app.stop();
+  }
+});
+
+test('a 4xx that is not a documented refusal may have left: counted, never sent again', async () => {
+  for (const code of [418, 408, 413, 409]) {
+    const ctx = await setup({
+      config: { ...BASE_CONFIG, max_sms_per_day: 3 },
+      handler: () => json({}, code),
+    });
+    const ack = await ctx.scene({ text: 'x' });
+    assert.equal(ack.success, false);
+    assert.match(ack.error, /without confirmation/, `${code}`);
+    assert.equal(ctx.api.sends().length, 1, `${code}: the second number left alone`);
+    assert.equal(sendsOf(ctx.store).length, 1, `${code}: counted`);
+    ctx.api.handler = undefined;
+    await ctx.wait(7 * HOUR);
+    assert.equal(ctx.api.sends().length, 1, `${code}: never sent again`);
+    await ctx.app.stop();
+  }
+  for (const code of [404, 422]) {
+    const ctx = await setup({
+      config: { ...ONE, max_sms_per_day: 1 },
+      handler: () => json({}, code),
+    });
+    assert.doesNotMatch((await ctx.scene({ text: 'x' })).error, /without confirmation/);
+    ctx.api.handler = undefined;
+    assert.equal((await ctx.scene({ text: 'y' })).success, true, `${code}: the slot is free`);
+    await ctx.app.stop();
+  }
+});
+
+test('recipients of another type than text are refused, never "every number"', async () => {
+  const ctx = await setup();
+  for (const recipients of [[FR], 12, { to: FR }, true]) {
+    const ack = await ctx.scene({ recipients, text: 'x' });
+    assert.equal(ack.success, false);
+    assert.match(ack.error, /a number does not read/);
+  }
+  assert.equal(ctx.api.requests.length, 0);
+  for (const recipients of [undefined, null, '  ']) {
+    assert.equal((await ctx.scene({ recipients, text: 'x' })).data.outputs.sent, 2);
+  }
+  await ctx.app.stop();
+});
+
+test('the key turned invalid during the save before the request: no request', async () => {
+  const store = createMemoryStore();
+  const ctx = await setup({ store, config: ONE });
+  let release;
+  const gate = new Promise((resolve) => (release = resolve));
+  const save = store.save;
+  store.save = async (data) => {
+    await gate;
+    return save(data);
+  };
+  const pending = ctx.scene({ text: 'x' });
+  await ctx.clock.advance(0);
+  await ctx.gladys.fake.configUpdated({ ...ONE, api_key: '' });
+  release();
+  const ack = await pending;
+  assert.equal(ack.success, false);
+  assert.match(ack.error, /no API key/);
+  assert.equal(ctx.api.requests.length, 0);
+  assert.equal(ctx.app.sends.length, 0, 'the slot is given back');
+  await ctx.app.stop();
+});
+
+test('the cap or a pause reached during the save before the request: no request', async () => {
+  const store = createMemoryStore();
+  const ctx = await setup({ store, config: { ...BASE_CONFIG, max_sms_per_day: 2 } });
+  let release;
+  const gate = new Promise((resolve) => (release = resolve));
+  const save = store.save;
+  store.save = async (data) => {
+    await gate;
+    return save(data);
+  };
+  const pending = ctx.scene({ recipients: FR, text: 'x' });
+  await ctx.clock.advance(0);
+  await ctx.gladys.fake.configUpdated({ ...BASE_CONFIG, max_sms_per_day: 1 });
+  ctx.app.sends.push({ mono: ctx.clock.monotonic(), wall: NOW, parts: 1, kind: 'sms' });
+  release();
+  assert.match((await pending).error, /cap of SMS/);
+  assert.equal(ctx.api.requests.length, 0);
+  await ctx.app.stop();
+});
+
+test('credentials changed at a reconnection lift the refusal, even if both marks match', async () => {
+  let config = BASE_CONFIG;
+  const store = createMemoryStore();
+  const ctx = await setup({ store, handler: () => json({}, 401), getConfig: async () => config });
+  await ctx.scene({ text: 'x' });
+  ctx.api.handler = undefined;
+  const { salt, refused } = store.data;
+  let other;
+  for (let i = 0; !other; i += 1) {
+    const creds = credentialsOf(normalizeConfig({ ...BASE_CONFIG, api_key: `${KEY}-${i}` }));
+    if (keyMark(salt, creds, 'a') === refused[0] && keyMark(salt, creds, 'b') === refused[1]) {
+      other = `${KEY}-${i}`;
+    }
+  }
+  config = { ...BASE_CONFIG, api_key: other };
+  await ctx.app.connected();
+  await ctx.wait(0);
+  assert.equal((await ctx.scene({ text: 'x' })).success, true);
+  // The same credentials read again keep a refusal.
+  ctx.api.handler = () => json({}, 401);
+  await ctx.scene({ text: 'x' });
+  ctx.api.handler = undefined;
+  await ctx.app.connected();
+  assert.match((await ctx.scene({ text: 'x' })).error, /refused/);
+  await ctx.app.stop();
 });

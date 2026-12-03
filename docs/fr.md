@@ -58,7 +58,8 @@ les 2 derniers chiffres apparaissent (`+336******78`).
 
 - **Texte** (obligatoire) : Gladys y remplace les variables de la scène.
 - **Numéros** (facultatif) : certains des numéros autorisés, séparés par des virgules ; vide, tous. Un
-  numéro hors de la liste refuse toute l'action (rien n'est envoyé).
+  numéro hors de la liste, ou une valeur qui n'est pas du texte (une liste, un nombre), refuse toute
+  l'action (rien n'est envoyé).
 
 Sorties, pour les actions suivantes de la scène :
 
@@ -88,12 +89,18 @@ secondes (la requête et les deux écritures de `/data` autour) n'est pas essay�
   compte) ; de même pour les appels (un par destinataire, quelle que soit sa longueur). Le nombre de
   parties est celui que calcule le module ; quand ClickSend en annonce plus dans sa réponse, le compte
   est relevé ensuite. Un message est compté et écrit dans `/data` avant que sa requête parte ; il n'est
-  rendu que quand ClickSend ne l'a sûrement pas pris (une erreur 4xx, un code de refus de la liste
-  ci-dessus, serveur introuvable, connexion refusée). Un redémarrage ne remet donc pas le compte à zéro.
-  Au démarrage, un envoi attend la lecture de `/data` (3 secondes au plus). Quand `/data` est illisible,
-  trop lent ou impossible à écrire (le statut le dit dans chaque cas), les plafonds ne comptent que les
-  messages envoyés depuis le démarrage, et un redémarrage peut les oublier ; l'envoi n'est pas bloqué
-  pour autant (une alerte doit partir).
+  rendu que quand ClickSend ne l'a sûrement pas pris (une erreur 400, 401, 403, 404 ou 422, un code de
+  refus de la liste ci-dessus, serveur introuvable, connexion refusée) ; toute autre erreur 4xx (408,
+  413, 418…) compte comme « a pu partir ». Un redémarrage ne remet donc pas le compte à zéro. Au
+  démarrage, un envoi attend la lecture de `/data` (3 secondes au plus) ; une entrée abîmée de `/data`
+  compte comme un message envoyé à cet instant. Quand `/data` est illisible, trop lent ou impossible à
+  écrire (le statut le dit dans chaque cas), un budget de secours compté en mémoire s'applique : 2 SMS
+  par 24 heures au plus et aucun appel ; au-delà, rien ne part tant que `/data` ne se relit et ne
+  s'écrit pas. Un redémarrage dans cet état repart de ce budget de secours. Un `/data` qui n'existe pas
+  encore (premier démarrage) donne les plafonds normaux.
+- **Parties** : le module compte lui-même les parties d'un texte long ; un caractère GSM étendu (`€`,
+  `[`, `{`…, 2 caractères chacun) à la limite d'une partie peut faire facturer une partie de plus par
+  ClickSend, comptée seulement quand ClickSend l'annonce.
 - **Appels** désactivés par défaut ; l'option est relue juste avant chaque appel : désactivée pendant
   qu'un appel attend, il n'est pas passé.
 - **Jamais renvoyé** quand un message a pu partir (délai dépassé, connexion coupée, erreur 5xx, réponse

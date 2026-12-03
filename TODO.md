@@ -44,6 +44,15 @@
 - `/v3/account` 401 is not a refusal for sending (secondary route: a
   sub-account may send without reading the account); its 403 means the
   credentials are good.
+- /data unreadable, too slow, or a save that fails (review r1): a spare
+  budget counted in memory, 2 SMS parts and no call per rolling 24 hours,
+  instead of the caps alone (fiche §4: no paid send whose count cannot be
+  kept). A restart in that state starts the spare budget again (memory only).
+  A /data that does not exist yet gives the normal caps. A damaged entry
+  counts as a send of now (SMS and call); a list of sends that does not read
+  makes /data unreadable.
+- Recipients of a scene that are not text (a list, a number) are refused;
+  absent, null or blank means every allowed number.
 - `source: "gladys"` in every message (shown in the ClickSend history).
 - Statuses name UTC times (every country), scene errors are English first.
 - No `countries` (worldwide), so `gladys_version: ">=5.1.0"`.
@@ -64,6 +73,12 @@
       send (sub-account rights).
 - [ ] Whether ClickSend cuts an SMS past some length of its own (the module
       sends 10 parts at most).
+- [ ] How ClickSend splits a text with a GSM extended character (`€`, `[`,
+      `{`…, 2 septets) on the boundary of a part: one part more may be billed
+      than `partsOf` computes; the cap is raised only by ClickSend's answer.
+- [ ] Which 4xx ClickSend really answers to a send: only 400, 401, 403, 404,
+      422 and the documented application codes give the slot back; any other
+      4xx is "may have left".
 
 ## Ideas
 

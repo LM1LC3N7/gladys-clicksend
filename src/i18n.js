@@ -76,12 +76,12 @@ export const T = {
       fr: `Prêt : un message ne part que d'une action de scène ou du bouton de test, vers les numéros autorisés, ${cap} SMS par 24 heures au plus${calls ? `, ${calls} appels par 24 heures au plus` : ', appels désactivés'}.`,
     }),
     data_unwritable: {
-      en: ' /data could not be written: the daily caps may not survive a restart.',
-      fr: " /data n'a pas pu être écrit : les plafonds journaliers peuvent ne pas passer un redémarrage.",
+      en: ' /data could not be written: until it is, 2 SMS per 24 hours at most leave, and no call.',
+      fr: " /data n'a pas pu être écrit : tant qu'il ne l'est pas, 2 SMS par 24 heures au plus partent, et aucun appel.",
     },
     data_unreadable: {
-      en: ' /data is unreadable: the daily caps count the messages of this run only.',
-      fr: ' /data est illisible : les plafonds journaliers ne comptent que les messages de cette session.',
+      en: ' /data is unreadable: until it is read, 2 SMS per 24 hours at most leave, and no call.',
+      fr: " /data est illisible : tant qu'il n'est pas lu, 2 SMS par 24 heures au plus partent, et aucun appel.",
     },
   },
 
@@ -93,6 +93,10 @@ export const T = {
     bad_key: { en: 'the API key does not read', fr: "la clé d'API est illisible" },
     bad_sender: { en: 'the sender does not read', fr: "l'émetteur est illisible" },
     data_pending: { en: '/data is not read yet', fr: "/data n'est pas encore lu" },
+    data_unsafe: {
+      en: '/data is unreadable or could not be written: 2 SMS per 24 hours at most, no call',
+      fr: "/data est illisible ou n'a pas pu être écrit : 2 SMS par 24 heures au plus, aucun appel",
+    },
     config_unread: {
       en: 'the configuration is not read yet',
       fr: "la configuration n'est pas encore lue",

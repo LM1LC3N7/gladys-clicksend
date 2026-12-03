@@ -54,7 +54,8 @@ show (`+336******78`).
 
 - **Text** (required): Gladys replaces the scene variables in it.
 - **Numbers** (optional): some of the allowed numbers, separated by commas; empty, all of them. A number
-  outside the list refuses the whole action (nothing is sent).
+  outside the list, or a value that is not text (a list, a number), refuses the whole action (nothing
+  is sent).
 
 Outputs, for the following actions of the scene:
 
@@ -81,11 +82,17 @@ request and the two `/data` writes around it) is not tried.
   per recipient, whatever its length). The number of parts is the one the module computes; when
   ClickSend announces more in its answer, the count is raised afterwards. A message is counted and
   written to `/data` before its request leaves; it is given back only when ClickSend surely did not
-  take it (a 4xx error, a refusal code of the list above, server not found, connection refused). A
-  restart therefore does not reset the count. At start, a send waits for `/data` to be read (3 seconds
-  at most). When `/data` is unreadable, too slow, or cannot be written (the status says so in each
-  case), the caps count only the messages sent since the start, and a restart may forget them; sending
-  is not blocked for that (an alert must leave).
+  take it (an error 400, 401, 403, 404 or 422, a refusal code of the list above, server not found,
+  connection refused); any other 4xx error (408, 413, 418…) counts as "may have left". A restart
+  therefore does not reset the count. At start, a send waits for `/data` to be read (3 seconds at
+  most); a damaged entry of `/data` counts as a message sent at that moment. When `/data` is
+  unreadable, too slow, or cannot be written (the status says so in each case), a spare budget
+  counted in memory applies: 2 SMS per 24 hours at most and no call; past it, nothing leaves until
+  `/data` reads and writes again. A restart in that state starts this spare budget again. A `/data`
+  that does not exist yet (first start) gives the normal caps.
+- **Parts**: the module counts the parts of a long text itself; a GSM extended character (`€`, `[`,
+  `{`…, 2 characters each) on the boundary of a part may make ClickSend bill one part more, counted
+  only once ClickSend announces it.
 - **Calls** off by default; the option is read again just before each call: turned off while a call
   waits, it is not made.
 - **Never tried again** when a message may have left (timeout, connection cut, 5xx error, an answer

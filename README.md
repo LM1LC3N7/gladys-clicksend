@@ -17,7 +17,7 @@ credit. Send only: nothing is received.
 - Messages only to the numbers listed in the configuration (international
   format, 10 at most), read again before each request.
 - No message at any other time. Caps per rolling 24 hours of billed SMS (1 to 200) and of calls (1 to 50), kept across a restart while `/data` reads and
-  writes; never a second try of a message that may have left; one request at a
+  writes (otherwise 2 SMS per 24 hours at most, and no call); never a second try of a message that may have left; one request at a
   time; a pause after a 429 or a 5xx; credentials refused for sending never
   used again by a scene.
 - Numbers masked in the logs; GSM 7-bit or Unicode chosen per text, with an

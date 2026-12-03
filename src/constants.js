@@ -118,6 +118,13 @@ export const STORE_RETRY = 10_000;
 export const SAVE_TIMEOUT = 3_000;
 export const STATUS_TIMEOUT = 4_000;
 export const MAX_STATE_BYTES = 64 * 1024;
+/**
+ * Spare budget while /data is unreadable or a save fails: a send past it is
+ * refused, since its count could not survive a restart. Counted in memory over
+ * the same rolling 24 hours (SMS parts; no call at all).
+ */
+export const SPARE_SMS = 2;
+export const SPARE_CALLS = 0;
 /** Sends remembered for the caps (at most 200 SMS and 50 calls per 24 h). */
 export const MAX_SENDS_KEPT = 400;
 

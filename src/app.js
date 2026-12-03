@@ -41,6 +41,8 @@ import {
   SAVE_TIMEOUT,
   SCENE_BUDGET,
   SEND_MARGIN,
+  SPARE_CALLS,
+  SPARE_SMS,
   SMS_PATH,
   SOURCE,
   STATUS_TIMEOUT,
@@ -207,27 +209,28 @@ export class App {
     return this.configReading;
   }
 
+  /**
+   * Every configuration read (start, reconnection, retry, onConfigUpdated).
+   * Credentials changed during the run, compared as they are in memory, lift
+   * the refusal: new ones are always tried (their marks could match the
+   * refused ones by chance).
+   */
   applyConfig(raw) {
+    const before = this.config ? credentialsOf(this.config) : undefined;
     this.config = normalizeConfig(raw ?? {});
     this.configTries = 0;
     if (this.configTimer) this.timers.clearTimeout(this.configTimer);
     this.configTimer = undefined;
-    this.publishStatus();
-  }
-
-  /**
-   * onConfigUpdated: nothing is sent, only the status changes. Credentials
-   * changed during the run lift the refusal: new ones are always tried (their
-   * marks could match the refused ones by chance).
-   */
-  configUpdated(raw) {
-    const before = this.config ? credentialsOf(this.config) : undefined;
-    this.applyConfig(raw);
     if (before !== undefined && before !== credentialsOf(this.config) && this.refusedMark) {
       this.refusedMark = undefined;
       this.save();
-      this.publishStatus();
     }
+    this.publishStatus();
+  }
+
+  /** onConfigUpdated: nothing is sent, only the status changes. */
+  configUpdated(raw) {
+    this.applyConfig(raw);
   }
 
   /** The config for a send: read once more (bounded) when not read yet. */
@@ -305,22 +308,38 @@ export class App {
       this.retryLoad();
       return;
     }
-    const hadSends = this.sends.length > 0;
     const data = result.status === 'ok' ? result.data : {};
+    // A file that reads but whose list of sends does not: unreadable (the caps
+    // never open on a damaged file).
+    if (result.status === 'ok' && !Array.isArray(data.sends)) {
+      this.restore({ status: 'unreadable' });
+      return;
+    }
+    const hadSends = this.sends.length > 0;
     const wall = this.now();
     const mono = this.monotonic();
     // The sends of the last 24 hours. A time in the future (a wall clock set
     // back) is counted as now: the caps stay on the safe side for a day at most.
     const kept = [];
     for (const item of Array.isArray(data.sends) ? data.sends.slice(-MAX_SENDS_KEPT) : []) {
-      const parts = item?.parts;
-      if (typeof item?.wall !== 'number' || !Number.isFinite(item.wall)) continue;
-      if (!Number.isInteger(parts) || parts < 1 || parts > 20) continue;
-      const age = Math.max(0, wall - item.wall);
+      // An entry that does not read counts as a send of now, SMS and call:
+      // never ignored, the caps stay on the safe side.
+      const goodWall = typeof item?.wall === 'number' && Number.isFinite(item.wall);
+      const goodParts = Number.isInteger(item?.parts) && item.parts >= 1 && item.parts <= 20;
+      const itemWall = goodWall ? item.wall : wall;
+      const parts = goodParts
+        ? item.parts
+        : Number.isInteger(item?.parts) && item.parts > 20
+          ? 20
+          : 1;
+      const age = Math.max(0, wall - itemWall);
       if (age >= CAP_WINDOW) continue;
       // An unknown kind counts as an SMS AND a call: the caps stay on the safe side.
-      const kind = item.kind === 'sms' || item.kind === 'voice' ? item.kind : 'both';
-      kept.push({ mono: mono - age, wall: Math.min(item.wall, wall), parts, kind });
+      const kind =
+        goodWall && goodParts && (item.kind === 'sms' || item.kind === 'voice')
+          ? item.kind
+          : 'both';
+      kept.push({ mono: mono - age, wall: Math.min(itemWall, wall), parts, kind });
     }
     this.sends = [...kept, ...this.sends].slice(-MAX_SENDS_KEPT);
     // The pause: a remaining time bounded by the maximum.
@@ -438,11 +457,15 @@ export class App {
     return mono < this.pause.untilMono;
   }
 
-  /** SMS parts (`sms`) or calls (`voice`) counted in the 24 hours before `mono`. */
-  used(mono, kind) {
+  /**
+   * SMS parts (`sms`) or calls (`voice`) counted in the 24 hours before `mono`;
+   * `spare`: only the sends made while /data could not keep them.
+   */
+  used(mono, kind, spare = false) {
     this.sends = this.sends.filter((s) => mono - s.mono < CAP_WINDOW);
     let n = 0;
     for (const s of this.sends) {
+      if (spare && !s.spare) continue;
       if (s.kind !== kind && s.kind !== 'both') continue;
       n += kind === 'voice' ? 1 : s.parts;
     }
@@ -465,6 +488,10 @@ export class App {
     if (kind === 'voice' && !config.voice) throw new NotSent('voice_off');
     await this.dataForSend();
     let numbers = config.recipients;
+    // Empty (absent, null, blank) means every allowed number; any other type
+    // (a list, a number from a scene variable) is refused, never "all".
+    if (rawRecipients !== undefined && rawRecipients !== null && typeof rawRecipients !== 'string')
+      throw new NotSent('bad_number');
     if (typeof rawRecipients === 'string' && rawRecipients.trim() !== '') {
       try {
         numbers = parseRecipients(rawRecipients);
@@ -513,7 +540,7 @@ export class App {
         out.reasons.add(stopAll);
         continue;
       }
-      const result = await this.sendOne(kind, to, prepared, gen);
+      const result = await this.sendOne({ kind, to, prepared, gen, button, deadline });
       if (result.ok) {
         out.accepted += 1;
         if (result.id) out.ids.push(result.id);
@@ -528,8 +555,12 @@ export class App {
     return out;
   }
 
-  /** Why nothing more may leave now, or undefined. Read once per decision. */
-  blocked({ kind, deadline, gen, button, parts }) {
+  /**
+   * Why nothing more may leave now, or undefined. Read once per decision.
+   * `unsaved`: the save before this send failed. While /data is unreadable or
+   * cannot be written, only the spare budget may leave (counted in memory).
+   */
+  blocked({ kind, deadline, gen, button, parts, unsaved = false }) {
     const mono = this.monotonic();
     const config = this.config;
     if (!this.running || gen !== this.generation) return 'stopped';
@@ -541,10 +572,19 @@ export class App {
     if (kind === 'voice') {
       if (!config.voice) return 'voice_off';
       if (this.used(mono, 'voice') + 1 > config.maxCalls) return 'call_cap';
+      if (this.unsafe(unsaved) && this.used(mono, 'voice', true) + 1 > SPARE_CALLS)
+        return 'data_unsafe';
       return undefined;
     }
     if (this.used(mono, 'sms') + parts > config.maxPerDay) return 'cap';
+    if (this.unsafe(unsaved) && this.used(mono, 'sms', true) + parts > SPARE_SMS)
+      return 'data_unsafe';
     return undefined;
+  }
+
+  /** /data cannot keep a send now: not read (unreadable, too slow) or the last save failed. */
+  unsafe(unsaved) {
+    return unsaved || (this.dataState !== 'ok' && this.dataState !== 'missing');
   }
 
   /** The request body of one message to `to`. */
@@ -567,22 +607,30 @@ export class App {
     return { messages: [message] };
   }
 
-  async sendOne(kind, to, prepared, gen) {
+  async sendOne({ kind, to, prepared, gen, button, deadline }) {
     const entry = { mono: this.monotonic(), wall: this.now(), parts: prepared.parts, kind };
     // Counted before the request leaves: a crash after it cannot free the slot.
     this.sends.push(entry);
-    await this.save();
-    // Read again after the save: the integration, the call option and the
-    // allowed numbers as they are now, just before the request.
+    const saved = await this.save();
+    // Read again after the save, this send set apart: the integration, the
+    // configuration issues, the refusal, the pause, the caps, the spare budget
+    // when the save failed, the call option and the allowed numbers as they
+    // are now, just before the request (the margin of the deadline covered
+    // the save: only a deadline already passed refuses here).
+    this.release(entry);
     const config = this.config;
-    let late;
-    if (!this.running || gen !== this.generation) late = 'stopped';
-    else if (kind === 'voice' && !config.voice) late = 'voice_off';
-    else if (!config.recipients.includes(to)) late = 'not_listed';
-    if (late) {
-      this.release(entry);
-      return { ok: false, sent: 'no', code: late };
-    }
+    let late = this.blocked({
+      kind,
+      deadline: deadline + SEND_MARGIN,
+      gen,
+      button,
+      parts: prepared.parts,
+      unsaved: !saved,
+    });
+    if (!late && !config.recipients.includes(to)) late = 'not_listed';
+    if (late) return { ok: false, sent: 'no', code: late };
+    entry.spare = !saved;
+    this.sends.push(entry);
     const what = kind === 'voice' ? 'Call' : 'SMS';
     try {
       const { status, json } = await request(kind === 'voice' ? VOICE_PATH : SMS_PATH, {
