@@ -10,6 +10,8 @@ the notes of the version's GitHub Release.
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-03
+
 ### Added
 
 - The scene action "Send an SMS (ClickSend)": a text to some or all of the
@@ -35,3 +37,6 @@ the notes of the version's GitHub Release.
 - Numbers masked in the logs; the username and the key never logged nor kept
   in `/data`.
 - `THIRD_PARTY_NOTICES.md`, shipped in the image with `LICENSE`.
+
+[Unreleased]: https://github.com/LM1LC3N7/gladys-clicksend/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/LM1LC3N7/gladys-clicksend/releases/tag/v0.1.1
