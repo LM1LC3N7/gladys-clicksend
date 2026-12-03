@@ -91,4 +91,4 @@
 ## Next patch
 
 - Review r2 minors (`_lots/lot26/reviews/clicksend-r2.md`): a 422 gives the place back although the ClickSend docs do not list it as a certain refusal (make it `maybe` unless the docs confirm it); a late refusal leaves its entry in /data until the next save (safe side).
-- Real-clock test of the 24 h cap failed 1 run in 20 under load in three children (bird-sms, sinch, clickatell): the gap is measured at the server, latency included. Measure it between the two reservations, as in `gladys-bird-sms`.
+- `test/realclock.test.js`: `budget: 55_000` at ×9600 leaves ~5.7 ms of real time, so under load the first send is refused "time" and the test crashes on `requests[0]` (seen in bird-sms r1 and clickatell r1). Give a real budget (e.g. `6 * 60 * 60_000`) and assert the sends happened before reading them. Test only, no effect on users.
