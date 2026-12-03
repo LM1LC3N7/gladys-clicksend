@@ -91,3 +91,4 @@
 ## Next patch
 
 - Review r2 minors (`_lots/lot26/reviews/clicksend-r2.md`): a 422 gives the place back although the ClickSend docs do not list it as a certain refusal (make it `maybe` unless the docs confirm it); a late refusal leaves its entry in /data until the next save (safe side).
+- Real-clock test of the 24 h cap failed 1 run in 20 under load in three children (bird-sms, sinch, clickatell): the gap is measured at the server, latency included. Measure it between the two reservations, as in `gladys-bird-sms`.
