@@ -87,3 +87,7 @@
 - Scheduled sending (`schedule`) and delivery reports (needs an inbound
   webhook, Gladys Plus).
 - MMS, fax or post: other ClickSend products, out of scope.
+
+## Next patch
+
+- Review r2 minors (`_lots/lot26/reviews/clicksend-r2.md`): a 422 gives the place back although the ClickSend docs do not list it as a certain refusal (make it `maybe` unless the docs confirm it); a late refusal leaves its entry in /data until the next save (safe side).
