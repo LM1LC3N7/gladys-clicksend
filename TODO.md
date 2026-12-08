@@ -57,6 +57,7 @@
 - Statuses name UTC times (every country), scene errors are English first.
 - No `countries` (worldwide), so `gladys_version: ">=5.1.0"`.
 - CI: `timeout-minutes: 30` added to both jobs of `.github/workflows/ci.yml`.
+- 2026-12-08 — Logo: permitted; no logo clause found; logo https://www.clicksend.com/img/img-shared-logo_footer.svg (site footer, shows Sinch ClickSend); holder ClickSend Pty Ltd read in the privacy notice (https://sinch-clicksend-marketing-resource.s3.ap-southeast-2.amazonaws.com/public-website/legal/ClickSend+Privacy+Notice.pdf).
 
 ## To confirm
 

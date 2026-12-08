@@ -161,3 +161,5 @@ dernier envoi, configuration pas encore lue (nouvel essai après 5 s, 10 s, 30 s
   pas qu'il est arrivé.
 - ClickSend ne publie pas de limite de débit pour l'API REST v3 ; le module envoie une requête à la fois
   et suit un 429 s'il en vient un.
+
+ClickSend et son logo sont des marques de ClickSend Pty Ltd. Cette intégration est non officielle, sans lien avec ClickSend Pty Ltd ni approuvée par ClickSend Pty Ltd.

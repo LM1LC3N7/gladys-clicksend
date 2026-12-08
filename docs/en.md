@@ -150,3 +150,5 @@ not read yet (new try after 5 s, 10 s, 30 s, 1 min, then every 5 min), `/data` u
 - Delivery reports are not followed: "accepted" means ClickSend took the message, not that it arrived.
 - ClickSend does not publish a rate limit for REST v3; the module sends one request at a time and
   follows a 429 if one comes.
+
+ClickSend and its logo are trademarks of ClickSend Pty Ltd. This integration is unofficial and is not affiliated with, endorsed or sponsored by ClickSend Pty Ltd.
