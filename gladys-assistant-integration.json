@@ -6,8 +6,8 @@
     "en": "Unofficial: send SMS, and optionally voice calls, from your scenes through ClickSend.",
     "fr": "Non officiel : SMS et, en option, appels vocaux depuis vos scènes avec ClickSend."
   },
-  "version": "0.1.1",
-  "docker_image": "ghcr.io/lm1lc3n7/gladys-clicksend:0.1.1",
+  "version": "0.1.2",
+  "docker_image": "ghcr.io/lm1lc3n7/gladys-clicksend:0.1.2",
   "gladys_version": ">=5.1.0",
   "cover_image": "https://raw.githubusercontent.com/LM1LC3N7/gladys-clicksend/main/cover.png",
   "categories": ["notifications"],
